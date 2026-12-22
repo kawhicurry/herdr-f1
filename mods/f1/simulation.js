@@ -1,28 +1,20 @@
 // All lap times are integer milliseconds. A lap is reproducible from the
 // circuit, terminal, lap number and start instant persisted by the sidebar.
 import { calls } from "./radio.js"
-import { grid, replay, updateTrips } from "./race.js"
+import { assignDrivers, driverPool, random, grid, replay, updateTrips } from "./race.js"
 
-function random(seed) {
-  let h = 2166136261
-  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
-  h ^= h >>> 16
-  return () => {
-    h = (Math.imul(1664525, h) + 1013904223) >>> 0
-    return h / 4294967296
-  }
-}
-const pilots =
-  "Nova Kai Echo Leon Aria Mika Luna Hugo Vega Axel Eden Remy Nico Zora Finn Cleo Enzo Iris Theo Luca Jade Rio".split(
-    " ",
-  )
 const styles = ["激进", "均衡", "保胎", "晚刹"]
 const pick = (items, r) => items[Math.floor(r() * items.length)]
-export function pilot(id) {
+export function pilot(id, seat = assignDrivers([{ address: id }]).get(id)) {
   const r = random("driver/" + id)
-  return { name: pick(pilots, r), style: pick(styles, r) }
+  const person = driverPool.get(seat?.id)
+  r() // Preserve the style seed used by saved lap plans.
+  return {
+    name: person?.name ?? id,
+    fullName: person?.fullName ?? id,
+    last: person?.last,
+    style: pick(styles, r),
+  }
 }
 export function weather(track, now) {
   const r = random(track.id + "/" + Math.floor(now / 180000))
@@ -31,9 +23,9 @@ export function weather(track, now) {
   const air = Math.round(16 + 14 * r() + (sky === "晴" ? 5 : 0) - wet * 2)
   return { sky, wet, air, road: air + Math.round((sky === "晴" ? 14 : wet ? 1 : 6) + r() * 4) }
 }
-export function planLap(track, id, number, start) {
+export function planLap(track, id, number, start, seat) {
   const r = random([track.id, id, number, start].join("/"))
-  const { name, style } = pilot(id)
+  const { name, style } = pilot(id, seat)
   const climate = weather(track, start)
   const { wet, road, air } = climate
   const push = style === "激进",
@@ -140,7 +132,14 @@ function finish(car, plan) {
 
 // Checkpoints change only at start, pause, resume or a completed lap.
 // Replaying a frame in both views cannot count the same lap twice.
-export function advance(track, records, agents, now, pausing = false) {
+export function advance(
+  track,
+  records,
+  agents,
+  now,
+  pausing = false,
+  assignments = assignDrivers(agents),
+) {
   const slots = new Map(grid(agents).map((a, i) => [a.address, i]))
   const live = new Map(agents.map((a) => [a.address, a]))
   const next = [],
@@ -158,7 +157,8 @@ export function advance(track, records, agents, now, pausing = false) {
     }
     const car = prev ? { ...prev } : { id, count: 0, elapsed: 0, start: now, from: null }
     const running = active && !pausing
-    let plan = planLap(track, id, car.count + 1, car.start)
+    const seat = assignments.get(id)
+    let plan = planLap(track, id, car.count + 1, car.start, seat)
     if (car.from != null) {
       const same = active && a.since === car.since
       const stop = same ? now : Math.min(now, a?.since ?? car.from)
@@ -167,7 +167,7 @@ export function advance(track, records, agents, now, pausing = false) {
         elapsed -= plan.time
         finish(car, plan)
         car.start = stop - elapsed
-        plan = planLap(track, id, car.count + 1, car.start)
+        plan = planLap(track, id, car.count + 1, car.start, seat)
         changed = true
       }
       if (!same || !running || car.count !== prev.count) {
@@ -181,7 +181,7 @@ export function advance(track, records, agents, now, pausing = false) {
       car.since = a.since
       if (!car.elapsed) {
         car.start = now
-        plan = planLap(track, id, car.count + 1, now)
+        plan = planLap(track, id, car.count + 1, now, seat)
       }
       changed = true
     }

@@ -15,11 +15,21 @@ import {
   theme,
   window,
 } from "herdr"
-import { drivers, clock, sectors, raceStatus } from "./race.js"
+import { assignDrivers, teams, drivers, clock, sectors, raceStatus } from "./race.js"
 
 import { advance, pilot, lapText, sectorText, weather, radio } from "./simulation.js"
 import { tracks } from "./tracks.js"
+const compactHeight = 36
+const mapThreshold = 85
+function toggleSidebar(height) {
+  const key = "f1.height." + shared("layout")
+  const compact = height < mapThreshold
+  if (!compact) setShared(key, Math.round(height))
+  run("layout.resize", { id: "f1-race", px: compact ? (shared(key) ?? 192) : compactHeight })
+}
+
 const telemetryMs = 250
+const seatKey = "f1.drivers.2026"
 const selection = "f1.circuit.2025"
 const current = () => tracks.find((t) => t.id === shared(selection)) ?? tracks[1]
 const keyFor = (t) => "f1.timing.v1." + t.id
@@ -115,11 +125,7 @@ function circuit(data, w, full, track, leader, fastest) {
     if (leader) {
       const { telemetry: v, plan } = leader.frame
       panel.child(
-        line(
-          leader.address.toUpperCase() + "   " + v.speed + " km/h   G" + v.gear,
-          leader.color,
-          15,
-        ).font_bold(),
+        line(leader.tag + "   " + v.speed + " km/h   G" + v.gear, leader.color, 15).font_bold(),
       )
       for (const [name, value, c] of [
         ["油门", v.throttle, green],
@@ -144,13 +150,13 @@ function circuit(data, w, full, track, leader, fastest) {
         panel
           .child(line(plan.compound + "  " + v.tyre + "°C    磨损 " + plan.wear + "%", ink))
           .child(line("刹车 " + v.brakeTemp + "°C    引擎 " + v.engine + "°C", ink))
-          .child(line(plan.name + "  /  " + plan.style + "  /  " + plan.form, leader.color))
+          .child(line(leader.team.name + "  /  " + plan.name, ink))
       }
     } else {
       const transit = data.find((a) => a.approaching)
       panel.child(
         line(
-          transit ? transit.address.toUpperCase() + "  /  " + transit.state : "等待 Agent 运行",
+          transit ? transit.tag + "  /  " + transit.state : "等待 Agent 运行",
           transit?.color ?? muted,
         ),
       )
@@ -216,9 +222,9 @@ function circuit(data, w, full, track, leader, fastest) {
       .child(px(x - w / 2 + 1, 304, w - 2, 2.5, a.color))
     if (full && w > 34)
       map.child(
-        heading(a.number, "#92949f", Math.max(8, 10 * scale))
+        heading(a.tag, muted, Math.max(7, 9 * scale))
           .absolute()
-          .left((x - 8) * scale)
+          .left((x - a.tag.length * 3.5) * scale)
           .top(313 * scale),
       )
     if (a.garage && a.phase !== "parked") {
@@ -310,14 +316,14 @@ function circuit(data, w, full, track, leader, fastest) {
       if (size >= 15)
         car.child(
           heading(
-            size >= 24 ? a.address.slice(-3).toUpperCase() : a.number,
-            black,
-            Math.min(9, size * 0.36),
+            a.tag,
+            a.team.lightText ? ink : black,
+            Math.min(9, size * (a.tag.length > 3 ? 0.235 : 0.3)),
           ),
         )
       car
         .cursor_pointer()
-        .tooltip(a.space_name + " · " + a.state)
+        .tooltip(a.team.name + " · " + a.address + " · " + a.space_name + " · " + a.state)
         .on_click(() => focus(a))
     }
     map.child(car)
@@ -341,6 +347,7 @@ export default class Race extends View {
             if (cmd === "pick") this.toggleTracks(cx)
             continue
           }
+          if (cmd === "fold") toggleSidebar(this.height)
           if (cmd === "show") openRace()
           if (cmd === "next") step(1)
           if (cmd === "prev") step(-1)
@@ -351,6 +358,10 @@ export default class Race extends View {
     // Update elapsed time only in a visible dashboard. GPUI interpolates positions.
     if (!checking())
       cx.timer.every(this.full ? telemetryMs : 500, (cx) => {
+        if (!this.full && this.pendingSeats) {
+          setShared(seatKey, this.pendingSeats)
+          this.pendingSeats = null
+        }
         if (!this.full && this.pending) {
           const pending = this.pending
           this.pending = null
@@ -364,12 +375,11 @@ export default class Race extends View {
         cx.notify()
       })
   }
-  board(track, cars, w) {
+  board(track, cars, w, assignments, active) {
     const board = v_flex().id("lap-board").flex_1().w_full().gap(6).overflow_y_scrollbar()
     const sorted = cars
       .slice()
       .sort((a, b) => (a.best?.time ?? Infinity) - (b.best?.time ?? Infinity))
-    const active = agents()
     const fields = (name, lap, color) =>
       h_flex()
         .w_full()
@@ -402,7 +412,8 @@ export default class Race extends View {
     if (!cars.length) board.child(label("等待 Agent 上赛道", ink))
     for (const [i, c] of sorted.entries()) {
       const a = active.find((a) => a.address === c.id),
-        p = pilot(c.id)
+        team = teams[assignments.get(c.id)?.team],
+        p = pilot(c.id, assignments.get(c.id) ?? null)
       const card = v_flex().flex_none().w_full().gap(4).p(10).bg(black).rounded(6)
       const top = h_flex()
         .w_full()
@@ -414,9 +425,18 @@ export default class Race extends View {
           this.detail = this.detail === c.id ? null : c.id
           cx.notify()
         })
+        .when(!!team && w > 610, (el) =>
+          el
+            .child(div().w(4).h(18).bg(team.color))
+            .child(label(team.name, ink, 13).w(112).font_semibold()),
+        )
         .child(heading(c.best ? "P" + (i + 1) : "—", tones.done, 13))
         .child(
-          label(c.id.toUpperCase() + "   " + p.name + "  /  " + p.style, ink, 14).font_semibold(),
+          label(
+            (a?.tag ?? team?.code ?? c.id.toUpperCase()) + "   " + p.fullName + "  /  " + p.style,
+            ink,
+            14,
+          ).font_semibold(),
         )
         .child(
           div()
@@ -451,9 +471,28 @@ export default class Race extends View {
     // Keep short observed stints even when both status changes occur
     // between two writes to Herdr's shared storage.
     if (this.pending && this.pending.id !== track.id) this.pending = null
-    const session = advance(track, this.pending?.records ?? records(track), roster, time)
+    const saved = this.pendingSeats ?? shared(seatKey) ?? []
+    const assignments = assignDrivers(
+      roster,
+      saved,
+      saved.length ? [] : (shared("f1.teams.2025") ?? []),
+    )
+    if (
+      !this.full &&
+      (saved.length !== assignments.size ||
+        saved.some(([address, seat]) => seat !== assignments.get(address)))
+    )
+      this.pendingSeats = Array.from(assignments)
+    const session = advance(
+      track,
+      this.pending?.records ?? records(track),
+      roster,
+      time,
+      false,
+      assignments,
+    )
     if (!this.full && session.changed) this.pending = { id: track.id, records: session.records }
-    const data = drivers(roster, time, track, session.frames)
+    const data = drivers(roster, time, track, session.frames, assignments)
     for (const a of data) {
       a.frame = session.frames.get(a.address)
       a.racing = a.status === "working" && a.phase === "track" && a.seconds !== null && !!a.frame
@@ -463,6 +502,11 @@ export default class Race extends View {
     const fastest = session.records
       .filter((c) => c.best)
       .sort((a, b) => a.best.time - b.best.time)[0]
+    const bestTag =
+      fastest &&
+      (data.find((a) => a.address === fastest.id)?.tag ??
+        teams[assignments.get(fastest.id)?.team]?.code ??
+        fastest.id.toUpperCase())
     const conditions = weather(track, time)
 
     const launching = data.some((a) => a.state === "PIT OUT" || a.state === "OUT LAP")
@@ -484,7 +528,7 @@ export default class Race extends View {
         cx.notify()
       })
     this.running = active > 0 || data.some((a) => a.approaching)
-    this.ticking = this.full ? data.length > 0 : this.running && w >= 160 && h >= 85
+    this.ticking = this.full ? data.length > 0 : this.running
     if (!this.full) {
       root
         .cursor_pointer()
@@ -493,8 +537,33 @@ export default class Race extends View {
         .px(12)
         .py(7)
         .gap(5)
-      if (w < 160 || h < 85)
-        return root.items_center().child(brand(13)).child(label(active, t.foreground))
+      const compact = h < mapThreshold
+      const fold = h_flex()
+        .id("f1-fold")
+        .size(22)
+        .rounded(4)
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover((s) => s.bg(t.border))
+        .tooltip(compact ? "展开赛道" : "折叠赛道")
+        .on_click((event) => {
+          event.stop_propagation()
+          toggleSidebar(this.height)
+        })
+        .child(label(compact ? "▸" : "▾", t.foreground, 15))
+      if (w < 160) {
+        root.px(2).items_center()
+        if (w < 90) return root.child(fold)
+        return root.child(
+          h_flex()
+            .items_center()
+            .gap(4)
+            .child(fold)
+            .child(brand(12))
+            .child(label(active, t.foreground)),
+        )
+      }
       const width = Math.max(1, Math.min(w - 24, (h - 68) / 0.425))
       const first =
         data.find((a) => a.status === "blocked") ??
@@ -506,6 +575,7 @@ export default class Race extends View {
           .w_full()
           .items_center()
           .gap(6)
+          .child(fold)
           .child(brand(13))
           .child(label(track.name, t.foreground, 13).font_semibold())
           .child(spacer())
@@ -513,14 +583,15 @@ export default class Race extends View {
           .child(
             label(
               active +
-                (w > 225 ? (launching ? " RUNNING" : " ON TRACK") : "") +
-                (w >= 235 ? " / " + data.length : ""),
+                (w > 254 ? (launching ? " RUNNING" : " ON TRACK") : "") +
+                (w >= 210 ? " / " + data.length : ""),
               t.muted,
               11,
             ),
           )
           .child(label("↗", t.muted, 14)),
       )
+      if (compact) return root
       root.child(
         h_flex()
           .w_full()
@@ -532,7 +603,12 @@ export default class Race extends View {
         foot
           .child(dot(first.color))
           .child(
-            div().flex_1().truncate().text_color(t.muted).text_size(11).child(first.space_name),
+            div()
+              .flex_1()
+              .truncate()
+              .text_color(t.muted)
+              .text_size(11)
+              .child(first.tag + " · " + first.space_name),
           )
           .child(label(first.racing ? clock(first.seconds) : first.state, tones[first.status], 11))
       else foot.child(label("No agents", t.dim))
@@ -654,14 +730,13 @@ export default class Race extends View {
     if (w > 510)
       info.child(
         label(
-          "赛道最快   " +
-            (fastest ? fastest.id.toUpperCase() + "    " + lapText(fastest.best.time) : "—"),
+          "赛道最快   " + (fastest ? bestTag + "    " + lapText(fastest.best.time) : "—"),
           tones.done,
           14,
         ).font_semibold(),
       )
     root.child(info)
-    if (this.history) return root.child(this.board(track, session.records, w))
+    if (this.history) return root.child(this.board(track, session.records, w, assignments, data))
     root.child(
       h_flex()
         .w_full()
@@ -688,7 +763,7 @@ export default class Race extends View {
               12,
             ),
           )
-          .child(label(speaker.address.toUpperCase(), speaker.color).font_bold())
+          .child(label(speaker.tag, speaker.color).font_bold())
           .child(div().flex_1().truncate().text_size(13).text_color(ink).child(radio(f, speaker)))
           .when(w > 700, (el) =>
             el.child(
@@ -715,7 +790,9 @@ export default class Race extends View {
           .text_color(muted)
           .text_size(12)
           .child(
-            p.name +
+            leader.team.name +
+              " · " +
+              p.name +
               " · " +
               p.style +
               " · " +
@@ -750,7 +827,7 @@ export default class Race extends View {
     for (const [index, a] of data.entries()) {
       const frame = a.frame,
         car = frame?.car,
-        driver = pilot(a.address)
+        driver = pilot(a.address, assignments.get(a.address))
       const row = h_flex()
         .id("driver-" + a.address)
         .flex_none()
@@ -767,7 +844,17 @@ export default class Race extends View {
         .child(
           h_flex()
             .id("follow-" + a.address)
-            .tooltip("跟车 · " + driver.name + " / " + driver.style)
+            .tooltip(
+              "跟车 · " +
+                a.address +
+                " · " +
+                a.team.name +
+                " · " +
+                driver.fullName +
+                (driver.last ? " · 历史车手 · 最后参赛 " + driver.last.slice(0, 4) : "") +
+                " / " +
+                driver.style,
+            )
             .on_click((event, cx) => {
               cx.stop_propagation()
               this.follow = a.address
@@ -779,8 +866,9 @@ export default class Race extends View {
             .rounded(3)
             .items_center()
             .justify_center()
-            .child(heading(a.address.slice(-3).toUpperCase(), black, 12)),
+            .child(heading(a.tag, a.team.lightText ? ink : black, 12)),
         )
+        .when(w >= 1020, (el) => el.child(label(a.team.name, ink, 13).w(106).font_semibold()))
         .child(
           div()
             .flex_1()
@@ -811,7 +899,7 @@ export default class Race extends View {
                         : "休息"),
               muted,
               12,
-            ).w(139),
+            ).w(165),
           )
           .child(label(a.racing ? "LAP " + frame.plan.number : "—", muted).w(55))
           .child(

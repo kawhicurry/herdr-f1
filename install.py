@@ -24,33 +24,44 @@ def nodes(node):
 
 def add_sidebar(path):
     layout = json.loads(path.read_text(encoding="utf-8"))
+    sidebar = next((n for n in nodes(layout) if n.get("id") == "sidebar-lists"), {})
+    children = sidebar.get("children", [])
     for node in nodes(layout):
         if node.get("content", {}).get("mod") == "f1":
+            if (
+                node in children
+                and node.get("id") == "f1-race"
+                and node.get("min") == 65
+            ):
+                node["min"] = 36
+                break
             return
         if node.get("id") == "f1-race":
             raise SystemExit(f"Sidebar ID f1-race is already in use in {path}")
-    sidebar = next((n for n in nodes(layout) if n.get("id") == "sidebar-lists"), {})
-    children = sidebar.get("children", [])
-    for i, node in enumerate(children):
-        if node.get("id") == "agents":
-            children.insert(
-                i + 1,
-                {
-                    "id": "f1-race",
-                    "type": "block",
-                    "size": {"px": 192},
-                    "min": 65,
-                    "content": {"mod": "f1"},
-                },
+    else:
+        for i, node in enumerate(children):
+            if node.get("id") == "agents":
+                children.insert(
+                    i + 1,
+                    {
+                        "id": "f1-race",
+                        "type": "block",
+                        "size": {"px": 192},
+                        "min": 36,
+                        "content": {"mod": "f1"},
+                    },
+                )
+                break
+        else:
+            raise SystemExit(
+                f"Cannot find sidebar-lists/agents in {path}. See README.md."
             )
-            temp = path.with_suffix(".json.tmp")
-            temp.write_text(
-                json.dumps(layout, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            temp.replace(path)
-            return
-    raise SystemExit(f"Cannot find sidebar-lists/agents in {path}. See README.md.")
+    sidebar.setdefault("divider", {"width": 1, "color": "border", "hover": "accent"})
+    temp = path.with_suffix(".json.tmp")
+    temp.write_text(
+        json.dumps(layout, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    temp.replace(path)
 
 
 def install_mod(dest):

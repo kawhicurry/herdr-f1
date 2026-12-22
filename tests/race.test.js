@@ -1,6 +1,14 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { clock, replay, splitCount, drivers } from "../mods/f1/race.js"
+import {
+  driverPool,
+  assignDrivers,
+  teams,
+  clock,
+  replay,
+  splitCount,
+  drivers,
+} from "../mods/f1/race.js"
 import { tracks } from "../mods/f1/tracks.js"
 import { readFileSync } from "node:fs"
 test("2025 calendar", () => {
@@ -12,9 +20,10 @@ for (const track of tracks)
   test(track.id, () => {
     const { lap, splits } = track
     assert.ok(
-      readFileSync(new URL("../mods/f1/maps/" + track.id + ".svg", import.meta.url), "utf8").endsWith(
-        "</svg>",
-      ),
+      readFileSync(
+        new URL("../mods/f1/maps/" + track.id + ".svg", import.meta.url),
+        "utf8",
+      ).endsWith("</svg>"),
     )
     assert.ok(Math.abs(lap - splits.reduce((a, b) => a + b, 0)) < 0.001)
     assert.deepEqual(replay(track, 0), replay(track, lap))
@@ -36,7 +45,10 @@ for (const track of tracks)
       const expected = (track.speed[i] + track.speed[i + 1]) / 2 / track.distance.at(-1)
       assert.ok(Math.abs(fraction - expected) < 1e-9)
     }
-    const svg = readFileSync(new URL("../mods/f1/maps/" + track.id + ".svg", import.meta.url), "utf8")
+    const svg = readFileSync(
+      new URL("../mods/f1/maps/" + track.id + ".svg", import.meta.url),
+      "utf8",
+    )
     const segments = [...svg.matchAll(/points="([^"]+)"/g)].slice(2)
     for (const [i, seconds] of [splits[0], splits[0] + splits[1]].entries()) {
       const boundary = segments[i][1].split(" ").at(-1).split(",").map(Number)
@@ -86,4 +98,80 @@ test("Shanghai hairpin: braking, apex and acceleration on the rendered path", ()
   assert.deepEqual(row.xy, replay(t, 78.25).xy)
   assert.notDeepEqual(row.xy, replay(t, 78).xy)
   assert.equal(clock(row.seconds), "00:01:18")
+})
+
+test("2026 timing colors and team assignments persist across reorders and circuit switches", () => {
+  const roster = Array.from({ length: 22 }, (_, i) => ({
+    address: "a" + String(i).padStart(2, "0"),
+    status: "idle",
+  }))
+  const first = assignDrivers(roster.slice(0, 11))
+  assert.equal(teams.length, 11)
+  assert.deepEqual(
+    teams.map((t) => t.code),
+    "MCL MER RBR FER WIL RB AMR HAA AUD ALP CAD".split(" "),
+  )
+  assert.equal(new Set(teams.map((t) => t.name)).size, 11)
+  assert.equal(new Set(teams.map((t) => t.color)).size, 11)
+  assert.equal(new Set([...first.values()].map((s) => s.team)).size, 11)
+  const restored = JSON.parse(JSON.stringify([...first]))
+  const next = assignDrivers(roster.slice().reverse(), restored)
+  for (const [address, id] of first) assert.deepEqual(next.get(address), id)
+  const entries = drivers(roster, 0, tracks[1], null, next)
+  assert.equal(new Set(entries.map((d) => d.tag)).size, 22)
+  for (const team of teams) {
+    const pair = entries.filter((d) => d.team.name === team.name)
+    assert.equal(pair.length, 2)
+    assert.deepEqual(pair.map((d) => d.tag).sort(), [team.code + "1", team.code + "2"])
+    assert.ok(pair.every((d) => d.color === team.color))
+  }
+  const changed = roster.slice(1).map((a) => ({ ...a, status: "blocked" }))
+  changed.push({ address: "a-1", status: "idle" })
+  const other = assignDrivers(changed, next)
+  assert.deepEqual(other.get("a-1"), next.get("a00"))
+  for (const d of drivers(changed, 0, tracks[7], null, other)) {
+    if (next.has(d.address)) assert.equal(d.team, teams[next.get(d.address).team])
+  }
+})
+
+test("only the 23rd live agent draws from history, with no duplicates after churn", () => {
+  const list = Array.from({ length: 45 }, (_, i) => ({ address: String(i).padStart(3, "0") }))
+  const seats = assignDrivers(list)
+  const active = [...driverPool.values()].filter((p) => !p.last)
+  assert.equal(active.length, 22)
+  assert.equal(new Set([...seats.values()].map((s) => s.id)).size, list.length)
+  for (const [i, a] of list.entries()) {
+    const seat = seats.get(a.address)
+    const driver = driverPool.get(seat.id)
+    if (i < 22) {
+      assert.equal(driver.last, undefined)
+      assert.equal(driver.team, seat.team)
+    } else assert.ok(driver.last)
+  }
+  const saved = JSON.parse(JSON.stringify([...seats]))
+  assert.deepEqual(assignDrivers(list.slice().reverse(), saved), seats)
+  const fewer = assignDrivers(list.slice(20, 42), saved)
+  const ids = list.slice(20, 42).map((a) => fewer.get(a.address).id)
+  assert.deepEqual(new Set(ids), new Set(active.map((p) => p.id)))
+  const restored = assignDrivers(list, fewer)
+  assert.equal(new Set(list.map((a) => restored.get(a.address).id)).size, list.length)
+})
+test("history weights use last start and favor recent drivers over many draws", () => {
+  const list = Array.from({ length: 22 }, (_, i) => ({ address: "a" + i }))
+  const seats = assignDrivers(list)
+  let recent = 0
+  for (let i = 0; i < 500; i++) {
+    const guest = { address: "guest" + i }
+    const seat = assignDrivers([...list, guest], seats).get(guest.address)
+    const p = driverPool.get(seat.id)
+    assert.ok(p.last)
+    if (p.last >= "2010") recent++
+  }
+  assert.ok(recent > 350)
+  const history = [...driverPool.values()].filter((p) => p.last)
+  assert.ok(history.some((x) => x.last.startsWith("1950")))
+  for (let i = 1; i < history.length; i++) {
+    assert.ok(history[i].weight > 0)
+    assert.ok(history[i].weight <= history[i - 1].weight)
+  }
 })

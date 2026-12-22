@@ -1,13 +1,107 @@
-export const colors = [
-  "#27f4d2",
-  "#ff8000",
-  "#6692ff",
-  "#ff5058",
-  "#d49bff",
-  "#ffd600",
-  "#64c4ff",
-  "#52e252",
+import { currentGrid, historyGrid } from "./drivers.js"
+
+// OpenF1 driver timing feed, 2026 Abu Dhabi GP (session 11436).
+// Codes are compact UI labels, separate from OpenF1 names and colors.
+// Keep the order stable: each terminal's assignment stores the team index.
+export const teams = [
+  { name: "McLaren", code: "MCL", color: "#F47600" },
+  { name: "Mercedes", code: "MER", color: "#00D7B6" },
+  { name: "Red Bull Racing", code: "RBR", color: "#4781D7" },
+  { name: "Ferrari", code: "FER", color: "#ED1131", lightText: true },
+  { name: "Williams", code: "WIL", color: "#1868DB", lightText: true },
+  { name: "Racing Bulls", code: "RB", color: "#6C98FF" },
+  { name: "Aston Martin", code: "AMR", color: "#229971" },
+  { name: "Haas F1 Team", code: "HAA", color: "#9C9FA2" },
+  { name: "Audi", code: "AUD", color: "#F50537", lightText: true },
+  { name: "Alpine", code: "ALP", color: "#00A1E8" },
+  { name: "Cadillac", code: "CAD", color: "#909090" },
 ]
+
+export function random(seed) {
+  let h = 2166136261
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
+  h ^= h >>> 16
+  return () => {
+    h = (Math.imul(1664525, h) + 1013904223) >>> 0
+    return h / 4294967296
+  }
+}
+
+const current = currentGrid.map(([id, fullName, name, constructor]) => ({
+  id,
+  fullName,
+  name,
+  team: teams.findIndex((t) => t.name === constructor),
+}))
+const history = historyGrid.map(([id, fullName, name, last]) => ({
+  id,
+  fullName,
+  name,
+  last,
+  weight: 2 ** ((Date.parse(last) - Date.UTC(2026, 11, 6)) / (365.2425 * 86400000 * 5)),
+}))
+export const driverPool = new Map([...current, ...history].map((p) => [p.id, p]))
+
+function historicalPick(used, address) {
+  const pool = history.filter((p) => !used.has(p.id))
+  let draw = random("history/" + address)() * pool.reduce((n, p) => n + p.weight, 0)
+  for (const p of pool) {
+    draw -= p.weight
+    if (draw < 0) return p
+  }
+}
+
+// Reserve existing live seats first, then fill every vacancy on the
+// current grid before keeping or drawing any guest drivers.
+export function assignDrivers(list, saved = [], previousTeams = []) {
+  const old = new Map(saved)
+  const seats = new Map(old)
+  const preferences = new Map(previousTeams)
+  const counts = teams.map(() => 0)
+  const used = new Set()
+  const ordered = grid(list)
+  const pending = new Set(ordered.map((a) => a.address))
+  function reserve(address, person, team) {
+    const prior = old.get(address)
+    if (prior?.id !== person.id || prior.team !== team) seats.set(address, { id: person.id, team })
+    counts[team]++
+    used.add(person.id)
+    pending.delete(address)
+  }
+  for (const address of pending) {
+    const person = driverPool.get(old.get(address)?.id)
+    if (person && !person.last && !used.has(person.id)) reserve(address, person, person.team)
+  }
+  // Promote existing guests before placing brand-new terminals.
+  const queue = [...pending].sort((a, b) => Number(old.has(b)) - Number(old.has(a)))
+  for (const address of queue) {
+    const free = current.filter((p) => !used.has(p.id))
+    if (!free.length) break
+    const preferred = preferences.get(address)
+    const team = free.some((p) => p.team === preferred)
+      ? preferred
+      : counts.indexOf(Math.min(...counts))
+    const choices = free.filter((p) => p.team === team)
+    const person = choices[Math.floor(random("seat/" + address)() * choices.length)]
+    reserve(address, person, team)
+  }
+  for (const address of pending) {
+    const seat = old.get(address)
+    const person = driverPool.get(seat?.id)
+    if (person?.last && !used.has(person.id) && teams[seat.team])
+      reserve(address, person, seat.team)
+  }
+  for (const address of pending) {
+    const team = counts.indexOf(Math.min(...counts))
+    const person = historicalPick(used, address)
+    // Keep displaying terminals even if every historical driver is in use.
+    reserve(address, person ?? { id: null }, team)
+  }
+  return seats
+}
+
 export const order = ["blocked", "working", "done", "idle"]
 export const raceStatus = {
   working: "ON TRACK",
@@ -186,10 +280,16 @@ export function clock(n) {
     .map((x) => String(x).padStart(2, "0"))
     .join(":")
 }
-export function drivers(list, now, track, frames) {
+export function drivers(list, now, track, frames, assignments = assignDrivers(list)) {
   const stride = 660 / Math.max(10, list.length)
+  const totals = teams.map(() => 0)
+  const seen = teams.map(() => 0)
+  for (const a of list) totals[assignments.get(a.address).team]++
   return grid(list)
     .map((a, i) => {
+      const index = assignments.get(a.address).team
+      const team = teams[index]
+      const tag = team.code + (totals[index] > 1 ? ++seen[index] : "")
       const seconds = a.since == null ? null : Math.max(0, (now - a.since) / 1000)
       const frame = frames?.get(a.address)
       const bay = [bayX(i, list.length), 320]
@@ -215,8 +315,9 @@ export function drivers(list, now, track, frames) {
         stride,
         approaching,
         state,
-        number: String(i + 1).padStart(2, "0"),
-        color: colors[i % colors.length],
+        tag,
+        team,
+        color: team.color,
       }
     })
     .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || b.seconds - a.seconds)

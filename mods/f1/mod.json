@@ -14,6 +14,11 @@
     {
       "command": "f1.prev",
       "title": "Previous F1 circuit"
+    },
+    {
+      "command": "f1.fold",
+      "title": "Toggle F1 sidebar height",
+      "words": "collapse expand race"
     }
   ]
 }
