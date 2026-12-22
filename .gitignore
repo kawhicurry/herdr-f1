@@ -1,5 +1,5 @@
-f1/gpui-kit.d.ts
-f1/jsconfig.json
+mods/f1/gpui-kit.d.ts
+mods/f1/jsconfig.json
 
 .DS_Store
 __pycache__/

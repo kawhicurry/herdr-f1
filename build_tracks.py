@@ -3,7 +3,7 @@
 import bisect, cmath, json, math, pathlib, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = pathlib.Path(__file__).parent / "f1"
+ROOT = pathlib.Path(__file__).parent / "mods" / "f1"
 MAP = "bacinger/f1-circuits/fda4a2f74728fa033c81ba8d3b628966a4a095d2"
 TEL = "mzafram2001/f1-telemetry/63f8bc5837c5bc7b27abd5b7771f1c4aa2ab5686"
 IDS = "au-1953 cn-2004 jp-1962 bh-2002 sa-2021 us-2022 it-1953 mc-1929 es-1991 ca-1978 at-1969 gb-1948 be-1925 hu-1986 nl-1948 it-1922 az-2016 sg-2008 us-2012 mx-1962 br-1940 us-2023 qa-2004 ae-2009".split()

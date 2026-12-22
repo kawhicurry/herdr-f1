@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { clock, replay, splitCount, drivers } from "../f1/race.js"
-import { tracks } from "../f1/tracks.js"
+import { clock, replay, splitCount, drivers } from "../mods/f1/race.js"
+import { tracks } from "../mods/f1/tracks.js"
 import { readFileSync } from "node:fs"
 test("2025 calendar", () => {
   assert.equal(new Set(tracks.map((t) => t.id)).size, 24)
@@ -12,7 +12,7 @@ for (const track of tracks)
   test(track.id, () => {
     const { lap, splits } = track
     assert.ok(
-      readFileSync(new URL("../f1/maps/" + track.id + ".svg", import.meta.url), "utf8").endsWith(
+      readFileSync(new URL("../mods/f1/maps/" + track.id + ".svg", import.meta.url), "utf8").endsWith(
         "</svg>",
       ),
     )
@@ -36,7 +36,7 @@ for (const track of tracks)
       const expected = (track.speed[i] + track.speed[i + 1]) / 2 / track.distance.at(-1)
       assert.ok(Math.abs(fraction - expected) < 1e-9)
     }
-    const svg = readFileSync(new URL("../f1/maps/" + track.id + ".svg", import.meta.url), "utf8")
+    const svg = readFileSync(new URL("../mods/f1/maps/" + track.id + ".svg", import.meta.url), "utf8")
     const segments = [...svg.matchAll(/points="([^"]+)"/g)].slice(2)
     for (const [i, seconds] of [splits[0], splits[0] + splits[1]].entries()) {
       const boundary = segments[i][1].split(" ").at(-1).split(",").map(Number)

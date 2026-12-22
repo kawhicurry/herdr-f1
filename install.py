@@ -1,12 +1,13 @@
 """Install the native mod and add its sidebar to a personal Herdr layout."""
 
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 
-SOURCE = Path(__file__).resolve().parent / "f1"
+SOURCE = Path(__file__).resolve().parent / "mods" / "f1"
 HOME = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app")
 LAYOUT = "main-f1"
 
@@ -32,12 +33,21 @@ def add_sidebar(path):
     children = sidebar.get("children", [])
     for i, node in enumerate(children):
         if node.get("id") == "agents":
-            children.insert(i + 1, {
-                "id": "f1-race", "type": "block", "size": {"px": 192},
-                "min": 65, "content": {"mod": "f1"},
-            })
+            children.insert(
+                i + 1,
+                {
+                    "id": "f1-race",
+                    "type": "block",
+                    "size": {"px": 192},
+                    "min": 65,
+                    "content": {"mod": "f1"},
+                },
+            )
             temp = path.with_suffix(".json.tmp")
-            temp.write_text(json.dumps(layout, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temp.write_text(
+                json.dumps(layout, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
             temp.replace(path)
             return
     raise SystemExit(f"Cannot find sidebar-lists/agents in {path}. See README.md.")
@@ -52,9 +62,40 @@ def install_mod(dest):
             shutil.copy2(src, dest / src.name)
 
 
+def check_names(dest, path, update):
+    if not update:
+        for target in (dest, path):
+            if target.exists() or target.is_symlink():
+                raise SystemExit(
+                    f"{target} already exists. See README.md for updates or manual setup."
+                )
+        return
+    manifest = dest / "mod.json"
+    if dest.is_symlink() or not manifest.is_file():
+        raise SystemExit(f"Expected an existing F1 installation at {dest}")
+    mod = json.loads(manifest.read_text(encoding="utf-8"))
+    if mod.get("title") != "F1 Race" or not any(
+        command.get("command") == "f1.show" for command in mod.get("palette", [])
+    ):
+        raise SystemExit(f"Unrecognized mod at {dest}")
+    if path.exists() and not any(
+        n.get("content", {}).get("mod") == "f1"
+        for n in nodes(json.loads(path.read_text(encoding="utf-8")))
+    ):
+        raise SystemExit(f"Unrelated layout at {path}")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--update",
+        action="store_true",
+        help="Replace an existing Herdr F1 installation",
+    )
+    args = parser.parse_args()
     dest = HOME / "mods/f1"
     path = HOME / "layouts" / (LAYOUT + ".json")
+    check_names(dest, path, args.update)
     herdr("check", str(SOURCE))
     install_mod(dest)
     herdr("check", str(dest))

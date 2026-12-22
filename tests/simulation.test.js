@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { advance, planLap, sample, pilot, weather, lapText, radio } from "../f1/simulation.js"
-import { tracks } from "../f1/tracks.js"
+import { advance, planLap, sample, pilot, weather, lapText, radio } from "../mods/f1/simulation.js"
+import { tracks } from "../mods/f1/tracks.js"
 const track = tracks[1]
 const t0 = 1797909600040
 const car = { address: "t5c", since: t0, status: "working" }
@@ -127,7 +127,7 @@ test("driver identity, conditions and TR remain stable across redraws", () => {
   assert.ok(climates.size >= 4)
 })
 
-import { drivers, pitPosition } from "../f1/race.js"
+import { drivers, pitPosition } from "../mods/f1/race.js"
 
 test("local yellow freezes one car, peers keep racing, resume preserves lap", () => {
   const peer = { ...car, address: "t5d" }
@@ -316,7 +316,7 @@ test("cars steer into and out of the stall while rolling, slowing to rest", () =
   }
 })
 
-import { calls } from "../f1/radio.js"
+import { calls } from "../mods/f1/radio.js"
 test("TR weights wet conditions, samples each line and stays stable across renders", () => {
   const base = session(start, 1000).frames.get(car.address)
   const rain = new Set(calls.rain.map(([, line]) => line))

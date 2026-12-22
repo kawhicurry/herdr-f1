@@ -6,9 +6,29 @@
 
 Agent 状态和工作时长来自 Herdr。车速、圈速和事故是基于历史遥测的模拟结果。插件在本机离线运行，无需浏览器或 API Key。
 
+**Inspired by [hmu332233/herdr-f1](https://github.com/hmu332233/herdr-f1).** 原项目将 Agent 画成赛车。本项目为 Herdr Desktop 原生 Mod，直接在侧栏和标签页渲染。原项目的 `herdr plugin install` 命令面向 Herdr TUI。
+
+![Herdr F1 摩纳哥站实况，展示车手、维修通道、遥测、无线电和计时表](preview.png)
+
+| 24 站选单 | 圈速榜 |
+| --- | --- |
+| ![赛道预览](docs/circuits.png) | ![分段与个人最佳](docs/standings.png) |
+
+截图由 Herdr Desktop 渲染，使用虚构的 Agent 名称和模拟数据。
+
 ## 快速开始
 
-先启动 Herdr Desktop，确认终端可以运行 `herdr-app status`。安装脚本使用 Python 3.8+ 标准库。仓库已包含地图、遥测和字体，无需构建。
+在 Herdr Desktop 0.1.21 上验证。先启动桌面应用，确认 `herdr-app status` 能连接到窗口。运行时无需 Node.js、Python 或本地服务器。
+
+### 交给 Agent 安装
+
+按 [Herdr Gallery](https://herdr.dev/mods) 的 Mod 方式安装，可将下面这段发给本机 Agent。
+
+> 请按 Herdr Desktop 安装目录中的 AGENTS.md，阅读 https://github.com/kawhicurry/herdr-f1 的 RECIPE.md 和 mods/f1/，检查权限与同名冲突。安装到个人布局，在 Agents 下方加入 192 px 高的 f1 区块，保留原布局和快捷键。执行 herdr-app check，切换到新布局并运行 herdr-app do f1.show 验证。
+
+### 从仓库安装
+
+以下脚本使用 Python 3.8+ 标准库。先检查 [安装脚本](install.py) 和 [Mod 源码](mods/f1)，再运行安装。
 
 ```sh
 git clone https://github.com/kawhicurry/herdr-f1.git
@@ -17,7 +37,25 @@ python3 install.py
 herdr-app do f1.show
 ```
 
-安装脚本把文件复制到 `$HERDR_APP_HOME/mods/f1`，默认根目录为 `~/.config/herdr-app`。首次安装会复制默认布局 `main` 为 `main-f1`，在 Agents 下方插入赛道，并切换到该布局。已有 `main-f1` 时复用它。更新会覆盖同名插件文件，如有本地修改请先备份。
+脚本将 Mod 放在 `$HERDR_APP_HOME/mods/f1`，默认根目录为 `~/.config/herdr-app`。它用 `layout.clone` 复制默认布局 `main`，在副本 `main-f1` 的 Agents 下方插入赛道并切换到该布局。若插件或布局已存在，首次安装会停止。已有自定义布局时可按下文手动配置。
+
+### 手动配置
+
+只复制 [mods/f1/](mods/f1/) 到 Herdr 的 `mods/` 下。无需复制预览图、开发脚本或测试，也无需修改 `keys.json`。遇到重名请保留原文件，另取名称并同步调整 Mod 内的资源路径、布局引用和命令名称。
+
+在个人布局中找到 `sidebar-lists.children`，紧接 `agents` 插入以下区块。使用内置布局时，先执行 `herdr-app do layout.clone --name main --as main-f1`，编辑副本 `layouts/main-f1.json`。
+
+```json
+{"id":"f1-race","type":"block","size":{"px":192},"min":65,"content":{"mod":"f1"}}
+```
+
+```sh
+herdr-app check "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/f1"
+herdr-app do layout.switch --name main-f1
+herdr-app do f1.show
+```
+
+使用其他个人布局时，将 `main-f1` 换成自己的布局名。侧栏缩略图负责写入圈速，点击后打开完整标签页。
 
 ## 操作
 
@@ -50,13 +88,13 @@ Agent 的工作状态和持续时间来自 Herdr。比赛从插件首次观测�
 - 每站每 3 分钟生成一次天气、气温和路面温度。各车按本圈起跑时的天气完成这一圈，所以顶部天气和 TR 旁的本圈天气有时不同。
 - 每个终端分配固定的虚拟车手和风格。激进、均衡、保胎、晚刹影响配速、磨损或事故风险。每圈重算状态，包含专注、稳定、疲劳和巅峰。
 - 温度与磨损影响分段用时，每 6 圈重置轮胎磨损。胎温、刹车温度和引擎温度会随参考遥测变化。锁死、冲出赛道、打滑、碰撞会在对应赛段增加耗时。
-- TR 从 [F1 Team Radio Dataset](https://huggingface.co/datasets/fluffypotatoes/f1-team-radio) 抽样的 3,000 条转写中选取 65 段，改编成 20 类、67 条英文短句。角色按语境推断，姓名、圈速和事故损失来自模拟。原始记录 ID 见 [radio.js](f1/radio.js)，授权与改编说明见 [radio-LICENSE.md](f1/radio-LICENSE.md)。
+- TR 从 [F1 Team Radio Dataset](https://huggingface.co/datasets/fluffypotatoes/f1-team-radio) 抽样的 3,000 条转写中选取 65 段，改编成 20 类、67 条英文短句。角色按语境推断，姓名、圈速和事故损失来自模拟。原始记录 ID 见 [radio.js](mods/f1/radio.js)，授权与改编说明见 [radio-LICENSE.md](mods/f1/radio-LICENSE.md)。
 - 优先播放跟随车辆的进出站、停车和事故消息。正常行驶时，每个赛段按天气、车手风格、胎况及温度加权选择主题，再等概率抽取一句。相同赛段重绘时保留台词。全部在本地运行，不读取 Agent 对话。
 - 单圈、分段、车辆和车手状态均为模拟数据，不能据此评价 Agent 的任务质量或进度。
 
 ## 参考数据
 
-24 站维修通道来自 [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，其中 10 站通过 [F1TrackDownloader](https://github.com/mvoof/F1TrackDownloader) 提取。原始路线和 way ID 见 [pit-lanes.json](f1/pit-lanes.json)，许可见 [pits-LICENSE.md](f1/pits-LICENSE.md)。生成脚本将两端吸附到主赛道最近点，再按等距离采样。坐标来自公开地图，未核对各站 2025 年比赛周末的临时调整。车位、车库建筑布局和进出站用时为示意。
+24 站维修通道来自 [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，其中 10 站通过 [F1TrackDownloader](https://github.com/mvoof/F1TrackDownloader) 提取。原始路线和 way ID 见 [pit-lanes.json](mods/f1/pit-lanes.json)，许可见 [pits-LICENSE.md](mods/f1/pits-LICENSE.md)。生成脚本将两端吸附到主赛道最近点，再按等距离采样。坐标来自公开地图，未核对各站 2025 年比赛周末的临时调整。车位、车库建筑布局和进出站用时为示意。
 
 [Tomislav Bacinger 的 f1-circuits](https://github.com/bacinger/f1-circuits) 提供 GeoJSON。[Miguel Zafra 的 f1-telemetry](https://github.com/mzafram2001/f1-telemetry) 提供 2025 年各站排位赛最快圈。巴库排位数据缺少有效轨迹，改用该站正赛最快圈。两个项目的 MIT 许可文件随 Mod 分发。
 
@@ -64,24 +102,20 @@ Agent 的工作状态和持续时间来自 Herdr。比赛从插件首次观测�
 
 ## 字体
 
-标题与车号用 [Orbitron](https://github.com/google/fonts/tree/main/ofl/orbitron) 和原作者的 [Orbitron Bold](https://github.com/theleagueof/orbitron)，正文和等宽数字用 [Titillium Web](https://github.com/google/fonts/tree/main/ofl/titilliumweb)。中文沿用系统回退字体。字体与 SIL Open Font License 文件随 Mod 放在 `f1/fonts/`，无需系统安装。
+标题与车号用 [Orbitron](https://github.com/google/fonts/tree/main/ofl/orbitron) 和原作者的 [Orbitron Bold](https://github.com/theleagueof/orbitron)，正文和等宽数字用 [Titillium Web](https://github.com/google/fonts/tree/main/ofl/titilliumweb)。中文沿用系统回退字体。字体与 SIL Open Font License 文件随 Mod 放在 `mods/f1/fonts/`，无需系统安装。
 
 ## 更新与布局
 
-在仓库目录运行以下命令更新插件。
+通过脚本安装的用户可在仓库目录执行以下命令。更新会替换同名 Mod 文件，若有本地改动请先备份。
 
 ```sh
 git pull --ff-only
-python3 install.py
+python3 install.py --update
 ```
 
 用 `herdr-app do layout.switch --name main` 切回默认布局，或用 `herdr-app do layout.switch --name main-f1` 恢复赛道侧栏。
 
-如果安装脚本找不到 `sidebar-lists/agents`，请在个人布局的侧栏 `children` 数组中加入以下区块。保留原有布局文件和其他区块。
-
-```json
-{"id":"f1-race","type":"block","size":{"px":192},"min":65,"content":{"mod":"f1"}}
-```
+卸载时先切回原布局，再移除个人布局里的 `f1-race` 区块和本次安装的 `mods/f1/` 文件夹。若 `main-f1` 仅为本插件创建且没有其他改动，也可以直接移除这个布局副本。
 
 若侧栏未显示，先检查当前布局和插件错误。
 
@@ -94,11 +128,11 @@ herdr-app check "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/f1"
 
 | 文件 | 用途 |
 | --- | --- |
-| [main.js](f1/main.js) | 原生侧栏、详情页、跟随与切换赛道 |
-| [race.js](f1/race.js) | 速度积分、维修通道、停车轨迹和状态映射 |
-| [simulation.js](f1/simulation.js) | 计时、天气、事故、车手参数与 TR 抽选 |
-| [radio.js](f1/radio.js) | 英文台词和原始转写 ID |
+| [main.js](mods/f1/main.js) | 原生侧栏、详情页、跟随与切换赛道 |
+| [race.js](mods/f1/race.js) | 速度积分、维修通道、停车轨迹和状态映射 |
+| [simulation.js](mods/f1/simulation.js) | 计时、天气、事故、车手参数与 TR 抽选 |
+| [radio.js](mods/f1/radio.js) | 英文台词和原始转写 ID |
 | [build_tracks.py](build_tracks.py) | 从固定版本的上游数据生成地图和遥测 |
 | [tests](tests) | 赛道几何、车速、状态切换、圈速和无线电测试 |
 
-使用 Node.js 22 或更新版本运行 `node --test`，无需安装 npm 依赖。用 `herdr-app check "$PWD/f1"` 检查插件初始渲染。仅在需要重新生成数据时联网运行 `python3 build_tracks.py`，随后检查 `f1/maps/` 和 `f1/tracks.js` 的变更并重新测试。
+使用 Node.js 22 或更新版本运行 `node --test`，无需安装 npm 依赖。用 `herdr-app check "$PWD/mods/f1"` 检查插件初始渲染。仅在需要重新生成数据时联网运行 `python3 build_tracks.py`，随后检查 `mods/f1/maps/` 和 `mods/f1/tracks.js` 的变更并重新测试。
