@@ -1,0 +1,19 @@
+{
+  "place": "none",
+  "title": "F1 Race",
+  "palette": [
+    {
+      "title": "Show F1 Race",
+      "command": "f1.show",
+      "words": "race agents"
+    },
+    {
+      "command": "f1.next",
+      "title": "Next F1 circuit"
+    },
+    {
+      "command": "f1.prev",
+      "title": "Previous F1 circuit"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+f1/gpui-kit.d.ts
+f1/jsconfig.json
+
+.DS_Store
+__pycache__/
+*.py[cod]
+node_modules/

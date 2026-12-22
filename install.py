@@ -1,0 +1,69 @@
+"""Install the native mod and add its sidebar to a personal Herdr layout."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+SOURCE = Path(__file__).resolve().parent / "f1"
+HOME = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app")
+LAYOUT = "main-f1"
+
+
+def herdr(*args):
+    subprocess.run(["herdr-app", *args], check=True)
+
+
+def nodes(node):
+    yield node
+    for child in node.get("children", []):
+        yield from nodes(child)
+
+
+def add_sidebar(path):
+    layout = json.loads(path.read_text(encoding="utf-8"))
+    for node in nodes(layout):
+        if node.get("content", {}).get("mod") == "f1":
+            return
+        if node.get("id") == "f1-race":
+            raise SystemExit(f"Sidebar ID f1-race is already in use in {path}")
+    sidebar = next((n for n in nodes(layout) if n.get("id") == "sidebar-lists"), {})
+    children = sidebar.get("children", [])
+    for i, node in enumerate(children):
+        if node.get("id") == "agents":
+            children.insert(i + 1, {
+                "id": "f1-race", "type": "block", "size": {"px": 192},
+                "min": 65, "content": {"mod": "f1"},
+            })
+            temp = path.with_suffix(".json.tmp")
+            temp.write_text(json.dumps(layout, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temp.replace(path)
+            return
+    raise SystemExit(f"Cannot find sidebar-lists/agents in {path}. See README.md.")
+
+
+def install_mod(dest):
+    dest.mkdir(parents=True, exist_ok=True)
+    for folder in ("maps", "fonts"):
+        shutil.copytree(SOURCE / folder, dest / folder, dirs_exist_ok=True)
+    for pattern in ("*-LICENSE.md", "pit-lanes.json", "*.js", "mod.json"):
+        for src in SOURCE.glob(pattern):
+            shutil.copy2(src, dest / src.name)
+
+
+def main():
+    dest = HOME / "mods/f1"
+    path = HOME / "layouts" / (LAYOUT + ".json")
+    herdr("check", str(SOURCE))
+    install_mod(dest)
+    herdr("check", str(dest))
+    if not path.exists():
+        herdr("do", "layout.clone", "--name", "main", "--as", LAYOUT)
+    add_sidebar(path)
+    herdr("do", "layout.switch", "--name", LAYOUT)
+    herdr("status")
+
+
+if __name__ == "__main__":
+    main()
